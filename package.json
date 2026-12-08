@@ -1,0 +1,40 @@
+{
+  "name": "fena-orders",
+  "version": "1.0.0",
+  "description": "Fena Full-Stack Engineering Assessment",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names WEB,API,EXPIRATION \"npm run dev:web\" \"npm run dev:api\" \"npm run dev:worker\"",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev:api": "npm run start:dev --workspace=apps/server",
+    "dev:worker": "npm run worker:dev --workspace=apps/server",
+    "worker:prod": "npm run worker:prod --workspace=apps/server",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:browser": "node scripts/test-browser.mjs",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres",
+    "db:status": "docker compose ps"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "concurrently": "^10.1.0"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "@nestjs/cli": {
+      "minimatch": "11.0.10"
+    }
+  }
+}

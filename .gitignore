@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+/apps/server/src/generated/prisma/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*service-account*.json
+secrets/
+credentials/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Testing
+playwright-report/
+test-results/
+
+# Temporary files
+.tmp/
+.cache/

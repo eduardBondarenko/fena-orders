@@ -1,0 +1,11 @@
+{
+  "name": "@fena/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    }
+  }
+}

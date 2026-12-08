@@ -1,0 +1,275 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Country {
+  GB
+  IE
+}
+
+enum Currency {
+  GBP
+  EUR
+}
+
+enum ProductCategory {
+  FURNITURE   @map("furniture")
+  ELECTRONICS @map("electronics")
+}
+
+enum OrderStatus {
+  PENDING   @map("pending")
+  COMPLETED @map("completed")
+  CANCELLED @map("cancelled")
+  REFUNDED  @map("refunded")
+}
+
+enum PaymentStatus {
+  PENDING  @map("pending")
+  PAID     @map("paid")
+  EXPIRED  @map("expired")
+  REFUNDED @map("refunded")
+}
+
+enum PaymentAttemptStatus {
+  SUCCESS @map("success")
+  FAILED  @map("failed")
+}
+
+enum PriceSource {
+  DIRECT    @map("direct")
+  CONVERTED @map("converted")
+}
+
+enum BackorderStatus {
+  PENDING_REVIEW @map("pending_review")
+  APPROVED       @map("approved")
+  REJECTED       @map("rejected")
+  CANCELLED      @map("cancelled")
+}
+
+enum OutboxEventType {
+  ORDER_PAID                @map("order_paid")
+  BACKORDER_REQUEST_CREATED @map("backorder_request_created")
+}
+
+enum OutboxStatus {
+  PENDING    @map("pending")
+  PROCESSING @map("processing")
+  PROCESSED  @map("processed")
+  FAILED     @map("failed")
+}
+
+model Customer {
+  id                   String             @id @default(uuid()) @db.Uuid
+  name                 String             @db.VarChar(255)
+  email                String             @unique @db.VarChar(255)
+  deliveryCountry      Country            @map("delivery_country")
+  orderCurrency        Currency           @map("order_currency")
+  completedOrdersCount Int                @default(0) @map("completed_orders_count")
+  abandonedOrdersCount Int                @default(0) @map("abandoned_orders_count")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  coupons              DiscountCoupon[]
+  orders               Order[]
+  backorderRequests    BackorderRequest[]
+
+  @@map("customers")
+}
+
+model Product {
+  id                         String             @id @default(uuid()) @db.Uuid
+  name                       String             @db.VarChar(255)
+  shortDescription           String             @map("short_description")
+  category                   ProductCategory?
+  inStock                    Int                @default(0) @map("in_stock")
+  reservedStock              Int                @default(0) @map("reserved_stock")
+  allowSellingWhenOutOfStock Boolean            @default(false) @map("allow_selling_when_out_of_stock")
+  gbpMinor                   Int?               @map("gbp_minor")
+  eurMinor                   Int?               @map("eur_minor")
+  createdAt                  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  orderItems                 OrderItem[]
+  backorderRequests          BackorderRequest[]
+
+  @@index([category])
+  @@map("products")
+}
+
+model DiscountCoupon {
+  id                 String           @id @default(uuid()) @db.Uuid
+  customerId         String           @map("customer_id") @db.Uuid
+  code               String           @db.VarChar(64)
+  expired            Boolean          @default(false)
+  expiresAt          DateTime?        @map("expires_at") @db.Timestamptz(3)
+  discountPercentage Int              @map("discount_percentage")
+  category           ProductCategory?
+  maxUses            Int              @default(1) @map("max_uses")
+  usedCount          Int              @default(0) @map("used_count")
+  reservedCount      Int              @default(0) @map("reserved_count")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  customer           Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orders             Order[]
+
+  @@unique([customerId, code])
+  @@map("discount_coupons")
+}
+
+model ExchangeRate {
+  id            String      @id @default(uuid()) @db.Uuid
+  baseCurrency  Currency    @map("base_currency")
+  quoteCurrency Currency    @map("quote_currency")
+  rate          Decimal     @db.Decimal(20, 10)
+  source        String      @db.VarChar(100)
+  effectiveAt   DateTime    @map("effective_at") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  orderItems    OrderItem[]
+
+  @@unique([baseCurrency, quoteCurrency, effectiveAt])
+  @@map("exchange_rates")
+}
+
+model Order {
+  id              String           @id @default(uuid()) @db.Uuid
+  customerId      String           @map("customer_id") @db.Uuid
+  customerName    String           @map("customer_name") @db.VarChar(255)
+  customerEmail   String           @map("customer_email") @db.VarChar(255)
+  deliveryCountry Country          @map("delivery_country")
+  currency        Currency
+  status          OrderStatus      @default(PENDING)
+  paymentStatus   PaymentStatus    @default(PENDING) @map("payment_status")
+  couponId        String?          @map("coupon_id") @db.Uuid
+  couponCode      String?          @map("coupon_code") @db.VarChar(64)
+  subtotalMinor   BigInt           @map("subtotal_minor")
+  discountMinor   BigInt           @map("discount_minor")
+  vatMinor        BigInt           @map("vat_minor")
+  totalMinor      BigInt           @map("total_minor")
+  idempotencyKey  String           @map("idempotency_key") @db.VarChar(255)
+  requestHash     String           @map("request_hash") @db.VarChar(64)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  expiresAt       DateTime         @map("expires_at") @db.Timestamptz(3)
+  paidAt          DateTime?        @map("paid_at") @db.Timestamptz(3)
+  expiredAt       DateTime?        @map("expired_at") @db.Timestamptz(3)
+  refundedAt      DateTime?        @map("refunded_at") @db.Timestamptz(3)
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  coupon          DiscountCoupon?  @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  items           OrderItem[]
+  paymentAttempts PaymentAttempt[]
+  refund          Refund?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt, id])
+  @@index([createdAt, id])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                      String           @id @default(uuid()) @db.Uuid
+  orderId                 String           @map("order_id") @db.Uuid
+  productId               String           @map("product_id") @db.Uuid
+  productName             String           @map("product_name") @db.VarChar(255)
+  category                ProductCategory?
+  quantity                Int
+  originalCurrency        Currency         @map("original_currency")
+  originalUnitPriceMinor  Int              @map("original_unit_price_minor")
+  priceSource             PriceSource      @map("price_source")
+  exchangeRateId          String?          @map("exchange_rate_id") @db.Uuid
+  exchangeRate            Decimal?         @map("exchange_rate") @db.Decimal(20, 10)
+  exchangeRateEffectiveAt DateTime?        @map("exchange_rate_effective_at") @db.Timestamptz(3)
+  unitPriceMinor          BigInt           @map("unit_price_minor")
+  subtotalMinor           BigInt           @map("subtotal_minor")
+  discountPercentage      Int              @map("discount_percentage")
+  discountMinor           BigInt           @map("discount_minor")
+  vatRate                 Int              @map("vat_rate")
+  vatMinor                BigInt           @map("vat_minor")
+  totalMinor              BigInt           @map("total_minor")
+  order                   Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product                 Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  rateRecord              ExchangeRate?    @relation(fields: [exchangeRateId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model PaymentAttempt {
+  id             String               @id @default(uuid()) @db.Uuid
+  orderId        String               @map("order_id") @db.Uuid
+  status         PaymentAttemptStatus
+  amountMinor    BigInt               @map("amount_minor")
+  currency       Currency
+  idempotencyKey String               @map("idempotency_key") @db.VarChar(255)
+  failureReason  String?              @map("failure_reason")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  order          Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refund         Refund?
+
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId, createdAt])
+  @@map("payment_attempts")
+}
+
+model Refund {
+  id               String         @id @default(uuid()) @db.Uuid
+  orderId          String         @unique @map("order_id") @db.Uuid
+  paymentAttemptId String         @unique @map("payment_attempt_id") @db.Uuid
+  amountMinor      BigInt         @map("amount_minor")
+  currency         Currency
+  idempotencyKey   String         @map("idempotency_key") @db.VarChar(255)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentAttempt   PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+
+  @@map("refunds")
+}
+
+model BackorderRequest {
+  id              String          @id @default(uuid()) @db.Uuid
+  customerId      String          @map("customer_id") @db.Uuid
+  productId       String          @map("product_id") @db.Uuid
+  productName     String          @map("product_name") @db.VarChar(255)
+  customerEmail   String          @map("customer_email") @db.VarChar(255)
+  quantity        Int
+  comment         String?         @db.VarChar(1000)
+  status          BackorderStatus @default(PENDING_REVIEW)
+  idempotencyKey  String          @map("idempotency_key") @db.VarChar(255)
+  requestHash     String          @map("request_hash") @db.VarChar(64)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  reviewedAt      DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  rejectionReason String?         @map("rejection_reason")
+  customer        Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  product         Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt, id])
+  @@index([productId])
+  @@map("backorder_requests")
+}
+
+model OutboxEvent {
+  id            String          @id @default(uuid()) @db.Uuid
+  eventType     OutboxEventType @map("event_type")
+  aggregateId   String          @map("aggregate_id") @db.Uuid
+  payload       Json            @db.JsonB
+  status        OutboxStatus    @default(PENDING)
+  attempts      Int             @default(0)
+  maxAttempts   Int             @default(5) @map("max_attempts")
+  nextAttemptAt DateTime        @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime?       @map("locked_until") @db.Timestamptz(3)
+  lockToken     String?         @map("lock_token") @db.Uuid
+  lastError     String?         @map("last_error")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt   DateTime?       @map("processed_at") @db.Timestamptz(3)
+
+  @@unique([eventType, aggregateId])
+  @@map("outbox_events")
+}
