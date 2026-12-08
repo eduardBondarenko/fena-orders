@@ -7,7 +7,13 @@ import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import type { CreateOrderRequest } from '@fena/contracts';
 import { api, apiKeys } from '../../shared/api/client.js';
-import { getOperationKey, resolveOperationKey, shouldRetainOperationKey } from '../../shared/api/idempotency.js';
+import {
+  getOrCreateOperation,
+  getPendingOperation,
+  resolveOperationKey,
+  shouldRetainOperationKey,
+  type PendingOperation,
+} from '../../shared/api/idempotency.js';
 import { ApiAlert, PageTitle, Totals } from '../../shared/components.js';
 import { useCartStore } from '../cart/cart-store.js';
 import { formatDate, formatMinor } from '../../shared/utils/money.js';
@@ -21,6 +27,26 @@ type CheckoutValues = z.infer<typeof checkoutSchema>;
 
 const QUOTE_STALE_TIME_MS = 30_000;
 
+function isCreateOrderRequest(value: unknown): value is CreateOrderRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const request = value as Partial<CreateOrderRequest>;
+  return (
+    typeof request.email === 'string' &&
+    Array.isArray(request.items) &&
+    request.items.every(
+      (item) =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof item.productId === 'string' &&
+        Number.isSafeInteger(item.quantity) &&
+        item.quantity > 0,
+    ) &&
+    (request.couponCode === undefined ||
+      request.couponCode === null ||
+      typeof request.couponCode === 'string')
+  );
+}
+
 export function CheckoutPage() {
   const lines = useCartStore((state) => state.lines);
   const clearCart = useCartStore((state) => state.clear);
@@ -30,6 +56,14 @@ export function CheckoutPage() {
   const [couponInput, setCouponInput] = useState('');
   const [settledCoupon, setSettledCoupon] = useState('');
   const [quoteClock, setQuoteClock] = useState(Date.now);
+  const [pendingOrder, setPendingOrder] = useState<
+    PendingOperation<CreateOrderRequest> | null
+  >(() => {
+    const stored = getPendingOperation('order-create');
+    return stored && isCreateOrderRequest(stored.payload)
+      ? { key: stored.key, payload: stored.payload }
+      : null;
+  });
   const form = useForm<CheckoutValues>({
     resolver: zodResolver(checkoutSchema),
     defaultValues: { email: '', couponCode: '' },
@@ -67,19 +101,24 @@ export function CheckoutPage() {
     staleTime: QUOTE_STALE_TIME_MS,
   });
   const createOrder = useMutation({
-    mutationFn: async (body: CreateOrderRequest) => {
-      const operation = 'order-create';
-      const key = getOperationKey(operation, body);
+    mutationFn: async (operation: PendingOperation<CreateOrderRequest>) => {
       try {
-        const order = await api.createOrder(body, key);
-        resolveOperationKey(operation);
+        const order = await api.createOrder(
+          operation.payload,
+          operation.key,
+        );
         return order;
       } catch (error) {
-        if (!shouldRetainOperationKey(error)) resolveOperationKey(operation);
+        if (!shouldRetainOperationKey(error)) {
+          resolveOperationKey('order-create');
+          setPendingOrder(null);
+        }
         throw error;
       }
     },
     onSuccess: async (order) => {
+      resolveOperationKey('order-create');
+      setPendingOrder(null);
       clearCart();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: apiKeys.products }),
@@ -114,13 +153,21 @@ export function CheckoutPage() {
     !quoteIsStale &&
     !quoteQuery.isError &&
     !quoteQuery.isFetching &&
-    !createOrder.isPending;
+    !createOrder.isPending &&
+    pendingOrder === null;
 
   const lookup = handleSubmit((values) => {
     setLookupEmail(values.email.trim().toLowerCase());
   });
   const placeOrder = () => {
-    if (quoteBody && currentQuote && canCreate) createOrder.mutate(quoteBody);
+    if (quoteBody && currentQuote && canCreate) {
+      const operation = getOrCreateOperation('order-create', quoteBody);
+      setPendingOrder(operation);
+      createOrder.mutate(operation);
+    }
+  };
+  const retryOrder = () => {
+    if (pendingOrder && !createOrder.isPending) createOrder.mutate(pendingOrder);
   };
 
   if (lines.length === 0) {
@@ -263,8 +310,13 @@ export function CheckoutPage() {
             {createOrder.isPending ? <CircularProgress size={22} color="inherit" /> : 'Place order'}
           </Button>
           <ApiAlert error={createOrder.error} />
-          {createOrder.isError && shouldRetainOperationKey(createOrder.error) && (
-            <Button sx={{ mt: 1 }} fullWidth onClick={placeOrder} disabled={!canCreate}>
+          {pendingOrder && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              The order request may already have reached the server. Retry it to recover the same order safely.
+            </Alert>
+          )}
+          {pendingOrder && !createOrder.isPending && (
+            <Button sx={{ mt: 1 }} fullWidth onClick={retryOrder}>
               Retry same order request
             </Button>
           )}

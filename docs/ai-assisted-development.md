@@ -1,28 +1,25 @@
 # AI-assisted development
 
-AI assistance was used to accelerate scoped implementation and review work. The candidate remained responsible for specifying business behavior, evaluating generated changes, checking the repository, and validating the resulting application. AI output was treated as a proposal, not as evidence that code or tests were correct.
+AI assistance supported scoped implementation and review tasks. The candidate remained responsible for interpreting the assessment, selecting assumptions where requirements left behavior open, reviewing changes, and validating the application. This document distinguishes assessment requirements from implementation choices; it does not reproduce purported historical AI conversations.
 
-## Verified examples from this project
+## Assessment requirements and candidate-selected assumptions
 
-- Requirements were translated into separate product, order, payment, backorder, and worker workflows. The assessment explicitly specified separate physical and reserved stock rather than permitting negative inventory, limited coupon use, mock currency conversion when a direct price is missing, and a non-binding backorder request path.
-- Scoped implementation tasks were used for NestJS/Prisma persistence, React feature routes, and browser journeys rather than asking for an unrelated full rewrite.
-- The final review examined row-lock/transaction behavior, payment-versus-expiration races, idempotency, financial arithmetic, worker retry semantics, API validation, and test-database safety.
-- Full-stack startup and browser testing exposed concrete issues. The worker's development command was changed from `tsx` to Nest's compiler because Nest decorator metadata was missing at runtime. Browser validation also uncovered a mobile header overflow, which was corrected and checked at 375px, 768px, and 1440px.
-- Route-level `React.lazy`/`Suspense` loading was introduced and production bundle sizes were measured. The last recorded comparison was approximately 716.23 kB raw / 218.45 kB gzip before splitting and 458.48 kB / 144.52 kB gzip after splitting; current output should be remeasured after this review's source changes.
-- Dependency advisories for transitive `effect` and `minimatch` releases were checked against parent dependency ranges, narrowly scoped overrides were evaluated, and a clean install/audit was used to validate the proposed resolution.
+The original assessment requirements called for an e-commerce ordering application with catalogue, checkout, payments, refunds, backorder handling, persistence, and worker-driven processing. Those feature requirements are distinct from the following business assumptions selected to make underspecified behavior concrete:
 
-## Representative request excerpts
+- **Inventory:** Physical stock is never allowed to go negative; reservations are tracked separately and stock availability is strict.
+- **Coupons:** Coupon use is limited, with reservations held while an order is pending and consumed on successful payment.
+- **Currency:** Explicit catalogue prices take precedence; a mock conversion fallback is used when a customer's currency has no direct product price.
+- **Backorders:** An unavailable eligible product creates a non-binding request for review; it does not create an order or take payment.
 
-The following short excerpts are drawn from the assessment instructions and illustrate the constraints used to guide AI-assisted work:
+These are documented as candidate-selected assumptions in [business-rules.md](./business-rules.md), not represented here as exact quotations or decisions dictated verbatim by the original requirements.
 
-> “Rejecting negative physical inventory and introducing separate stock reservations.”
+## Verified AI-assisted work
 
-> “Designing a non-binding backorder workflow.”
+- Scoped tasks were used to implement and review the NestJS/Prisma persistence, React feature routes, and browser journeys.
+- Review work examined transaction boundaries, row locking, payment-versus-expiration races, idempotency, financial arithmetic, worker retries, request validation, and test-database isolation.
+- Full-stack testing uncovered worker startup failure caused by missing Nest decorator metadata in its development runner; the runner was changed to use Nest's compiler.
+- Browser testing exposed a mobile header overflow, which was corrected and tested at 375px, 768px, and 1440px.
+- Route-level lazy loading was introduced, and bundle sizes were measured before and after the change. The previously recorded comparison was approximately 716.23 kB raw / 218.45 kB gzip before splitting and 458.48 kB / 144.52 kB gzip after splitting.
+- Transitive `effect` and `minimatch` advisories were investigated and addressed with narrowly scoped dependency overrides, followed by clean-install and audit checks.
 
-> “Reviewing transaction and concurrency risks.”
-
-> “Introduce route-level code splitting using React.lazy and Suspense where appropriate.”
-
-> “Do not reset, truncate or delete existing development data.”
-
-These excerpts are not claims that AI made the underlying business decisions. The candidate selected and assessed the required behavior, reviewed implementation results, and used actual test/build/browser outcomes to guide fixes. No test result or manual review is claimed solely because an AI tool suggested it.
+No historical AI prompt excerpts are included because a reliable transcript of the original prompts is not maintained as project documentation. Claims about implementation and validation should be checked against the source, tests, and current command output rather than inferred from AI assistance.

@@ -29,6 +29,9 @@ describe('PaymentsService', () => {
       findUnique: vi.fn(),
       findMany: vi.fn(),
     },
+    refund: {
+      findUnique: vi.fn(),
+    },
   };
   const expiration = {
     lockOrder: vi.fn(),
@@ -50,6 +53,7 @@ describe('PaymentsService', () => {
     expiration.loadOrder.mockResolvedValue(order);
     transaction.paymentAttempt.findUnique.mockResolvedValue(attempt);
     transaction.paymentAttempt.findMany.mockResolvedValue([attempt]);
+    transaction.refund.findUnique.mockResolvedValue(null);
     transactions.run.mockImplementation(
       async (
         callback: (tx: typeof transaction) => Promise<unknown>,

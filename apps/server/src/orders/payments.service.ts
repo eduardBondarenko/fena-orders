@@ -274,7 +274,14 @@ export class PaymentsService {
       where: { orderId: order.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    const orderResponse: OrderResponse = this.orders.toOrderResponse(order, attempts);
+    const refund = await transaction.refund.findUnique({
+      where: { orderId: order.id },
+    });
+    const orderResponse: OrderResponse = this.orders.toOrderResponse(
+      order,
+      attempts,
+      refund,
+    );
     return {
       paymentAttempt: {
         id: attempt.id,

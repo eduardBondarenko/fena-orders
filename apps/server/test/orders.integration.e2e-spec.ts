@@ -1340,6 +1340,61 @@ describe('Orders PostgreSQL integration', () => {
     });
   });
 
+  it('replays order creation and payment with the full persisted order representation', async () => {
+    const customer = await createCustomer();
+    const product = await createProduct({ stock: 3 });
+    const body = createRequest(customer.email, [
+      { productId: product.id, quantity: 1 },
+    ]);
+    const created = await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Idempotency-Key', 'integration-full-replay-order')
+      .send(body)
+      .expect(201);
+    const id = created.body.id as string;
+    orderIds.push(id);
+
+    await request(app.getHttpServer())
+      .post(`/api/orders/${id}/payments`)
+      .set('Idempotency-Key', 'integration-full-replay-failed-payment')
+      .send({ outcome: 'failure' })
+      .expect(201);
+    const paid = await request(app.getHttpServer())
+      .post(`/api/orders/${id}/payments`)
+      .set('Idempotency-Key', 'integration-full-replay-paid-payment')
+      .send({ outcome: 'success' })
+      .expect(201);
+    const refunded = await request(app.getHttpServer())
+      .post(`/api/orders/${id}/refund`)
+      .set('Idempotency-Key', 'integration-full-replay-refund')
+      .send({})
+      .expect(201);
+    const detail = await request(app.getHttpServer())
+      .get(`/api/orders/${id}`)
+      .expect(200);
+
+    const createReplay = await request(app.getHttpServer())
+      .post('/api/orders')
+      .set('Idempotency-Key', 'integration-full-replay-order')
+      .send(body)
+      .expect(200);
+    expect(createReplay.body).toEqual(detail.body);
+    expect(createReplay.body.paymentAttempts).toHaveLength(2);
+    expect(createReplay.body.refund).toEqual(refunded.body.refund);
+
+    const paymentReplay = await request(app.getHttpServer())
+      .post(`/api/orders/${id}/payments`)
+      .set('Idempotency-Key', 'integration-full-replay-paid-payment')
+      .send({ outcome: 'success' })
+      .expect(200);
+    expect(paymentReplay.body.paymentAttempt.id).toBe(
+      paid.body.paymentAttempt.id,
+    );
+    expect(paymentReplay.body.order).toEqual(detail.body);
+    expect(paymentReplay.body.order.paymentAttempts).toHaveLength(2);
+    expect(paymentReplay.body.order.refund).toEqual(refunded.body.refund);
+  });
+
   it('allows zero-value refunds but rejects pending and expired orders', async () => {
     const customer = await createCustomer();
     const zeroProduct = await createProduct({ stock: 1, gbp: 0, eur: 0 });

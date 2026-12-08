@@ -309,6 +309,54 @@ describe('Fena Orders workflows', () => {
     });
   });
 
+  it('retries an ambiguous order with the original payload and key when quote validation fails', async () => {
+    const user = userEvent.setup();
+    useCartStore.getState().add(productId, 1);
+    let quoteRequests = 0;
+    let orderRequests = 0;
+    const orderPosts: Array<{ body: string | null; key: string | null }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith('/products')) return response([inStockProduct]);
+      if (path.endsWith('/customers/lookup')) return response(customer);
+      if (path.endsWith('/orders/quote')) {
+        quoteRequests += 1;
+        if (quoteRequests > 1) return response({ message: 'Coupon is invalid' }, 400);
+        return response(quote);
+      }
+      if (path.endsWith('/orders') && init?.method === 'POST') {
+        orderRequests += 1;
+        const headers = new Headers(init.headers);
+        orderPosts.push({
+          body: typeof init.body === 'string' ? init.body : null,
+          key: headers.get('Idempotency-Key'),
+        });
+        if (orderRequests === 1) throw new TypeError('Network connection lost');
+        return response(order(), 200);
+      }
+      if (path.endsWith(`/orders/${orderId}`)) return response(order());
+      return response({ items: [], page: 1, limit: 10, total: 0 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await user.click(screen.getByRole('link', { name: 'Cart, 1 items' }));
+    await user.click(await screen.findByRole('link', { name: 'Continue to checkout' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Customer email' }), customer.email);
+    await user.click(screen.getByRole('button', { name: 'Look up customer' }));
+    await screen.findByText(/John Smith/);
+    await user.click(await screen.findByRole('button', { name: 'Place order' }));
+    await screen.findByText(/Unable to connect to Fena Orders/);
+
+    await user.type(screen.getByRole('textbox', { name: 'Coupon code' }), 'INVALID');
+    await waitFor(() => expect(quoteRequests).toBe(2));
+    await user.click(screen.getByRole('button', { name: 'Retry same order request' }));
+
+    expect(await screen.findByText(/Order placed/)).toBeInTheDocument();
+    expect(orderPosts).toHaveLength(2);
+    expect(orderPosts[1]).toEqual(orderPosts[0]);
+  });
+
   it('simulates payment, refreshes the order, and reports the queued notification accurately', async () => {
     const user = userEvent.setup();
     let paymentDone = false;

@@ -3,6 +3,12 @@ const STORAGE_KEY = 'fena.pending-mutations.v1';
 interface StoredOperation {
   fingerprint: string;
   key: string;
+  payload?: unknown;
+}
+
+export interface PendingOperation<T> {
+  key: string;
+  payload: T;
 }
 
 function fingerprint(value: unknown): string {
@@ -37,6 +43,43 @@ export function getOperationKey(operation: string, payload: unknown): string {
   current[operation] = { fingerprint: nextFingerprint, key };
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
   return key;
+}
+
+export function getOrCreateOperation<T>(
+  operation: string,
+  payload: T,
+): PendingOperation<T> {
+  const current = readOperations();
+  const nextFingerprint = fingerprint(payload);
+  const existing = current[operation];
+
+  if (existing?.fingerprint === nextFingerprint) {
+    if (existing.payload === undefined) {
+      current[operation] = { ...existing, payload };
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+      return { key: existing.key, payload };
+    }
+    return { key: existing.key, payload: existing.payload as T };
+  }
+
+  const operationValue = { fingerprint: nextFingerprint, key: crypto.randomUUID(), payload };
+  current[operation] = operationValue;
+  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  return { key: operationValue.key, payload };
+}
+
+export function getPendingOperation(
+  operation: string,
+): PendingOperation<unknown> | null {
+  const existing = readOperations()[operation];
+  if (
+    !existing ||
+    existing.payload === undefined ||
+    fingerprint(existing.payload) !== existing.fingerprint
+  ) {
+    return null;
+  }
+  return { key: existing.key, payload: existing.payload };
 }
 
 export function resolveOperationKey(operation: string): void {

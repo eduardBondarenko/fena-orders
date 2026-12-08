@@ -312,6 +312,8 @@ export class OrdersService {
       },
       include: {
         items: { orderBy: [{ productId: 'asc' }, { id: 'asc' }] },
+        paymentAttempts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        refund: true,
       },
     });
     if (existing) {
@@ -322,7 +324,14 @@ export class OrdersService {
           'Idempotency key was already used with a different request',
         );
       }
-      return { order: this.toOrderResponse(existing), replayed: true };
+      return {
+        order: this.toOrderResponse(
+          existing,
+          existing.paymentAttempts,
+          existing.refund,
+        ),
+        replayed: true,
+      };
     }
 
     for (const { productId } of items) {
